@@ -26,6 +26,32 @@ messages = [
      }
 ] # [] list
 
+
+def convert_image(image_path: Path, output_dir: Path, preview_length:int=100) -> None:
+        # 在屏幕上展示的length 设置最多100；None 运行结束没有返回具体值，就会返回None，跟0、""空字符串区分开
+        if not image_path.is_file():
+             # is_file 是 Path 提供的，如果是文件就True
+             raise ValueError(f"找不到图片文件:{image_path}") # raise 中断问题并报告错误
+        mime_type,_ = mimetypes.guess_type(image_path.name)
+        if mime_type is None or not mime_type.startswith("image/"):
+             raise ValueError("无法从扩展名识别图片类型")
+        if mime_type not in {"image/jpeg", "image/png", "image/gif", "image/webp"}:
+             raise ValueError("请使用JPG/JPEG/PNG/GIF/WEBP图片")
+        
+        image_bytes = image_path.read_bytes()
+        if not image_bytes:
+             raise ValueError("图片文件为空")
+
+        # bytes(01000001) - base64 encode - bytes
+        base64_bytes = base64.b64encode(image_bytes) # base64 编码成只包含ascii字符
+        base64_text = base64_bytes.decode("ascii") # 将bytes 解码为str，可以保存到文本/JSON里面
+        preview = base64_text[:preview_length]
+        suffix = "..." if len(base64_text) > preview_length else ""
+
+        # https://api-docs.deepseek.com/zh-cn/api/create-chat-completion.md#1 **`image_url`** 
+        return  f"data:{mime_type};base64,{base64_text}" # base64 编码的 data URL（`data:image/jpeg;base64,...`）
+
+
 def chat():
     print("助手已上线！输入'quit'退出对话。\n")
 
@@ -34,12 +60,28 @@ def chat():
         if user_input.strip().lower() == "quit":
             break # strip 去掉空格，lower 转成小写
 
-# n=0
-# while n<3:
-       # n=n+1
-       # break 不再执行while vs continue 跳出本轮循环 
+    # n=0
+    # while n<3:
+        # n=n+1
+        # break 不再执行while vs continue 跳出本轮循环 
+    
+    path_input = input("图片完整路径（回车跳过):").strip().strip('"') # 去掉空格、换行跟双引号
+
+    content = [{"type":"text", "text": user_input}]
+    if path_input:
+        try:
+             data_url = convert_image(Path(path_input))
+        except (OSError, ValueError) as exc:
+             print(f"图片处理失败：{exc}\n")
+             continue
+        content.append({
+             "type":"image_url",
+             "image_url":{"url":data_url, "detail":"auto"},
+        })
+            
 
 
+    
         if len(messages) > 5:
             messages.pop(1)
 
@@ -48,12 +90,6 @@ def chat():
             
         # messages.append({"role":"user", "content":user_input}) # 把输入内容加进去list
 
-def convert_image(image_path: Path, output_dir: Path, preview_length:int=100) -> None:
-        # 在屏幕上展示的length 设置最多100；None 运行结束没有返回具体值，就会返回None，跟0、""空字符串区分开
-        if not image_path.is_file():
-             # is_file 是 Path 提供的，如果是文件就True
-             raise ValueError(f"找不到图片文件:{image_path}") # raise 中断问题并报告错误
-
 
         payload = {
             "model":"deepseek-flash",
@@ -61,7 +97,8 @@ def convert_image(image_path: Path, output_dir: Path, preview_length:int=100) ->
             "temperature":0.3,
             "max_tokens":1024,
             "thinking":{"type":"enabled"},
-            "reasoning_effort":"low"
+            "reasoning_effort":"low",
+            "image_url" : data_url # dict 用:
             #thinking enabled? https://api-docs.deepseek.com/zh-cn/api/create-chat-completion.md#1
         }
 

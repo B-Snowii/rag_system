@@ -27,7 +27,7 @@ messages = [
 ] # [] list
 
 
-def convert_image(image_path: Path, output_dir: Path, preview_length:int=100) -> None:
+def convert_image(image_path: Path, preview_length:int=100) -> None:
         # 在屏幕上展示的length 设置最多100；None 运行结束没有返回具体值，就会返回None，跟0、""空字符串区分开
         if not image_path.is_file():
              # is_file 是 Path 提供的，如果是文件就True
@@ -47,6 +47,8 @@ def convert_image(image_path: Path, output_dir: Path, preview_length:int=100) ->
         base64_text = base64_bytes.decode("ascii") # 将bytes 解码为str，可以保存到文本/JSON里面
         preview = base64_text[:preview_length]
         suffix = "..." if len(base64_text) > preview_length else ""
+        print(f"原始图片：{len(image_bytes):,}字节")
+        print(f"Base64 预览{preview}{suffix}")
 
         # https://api-docs.deepseek.com/zh-cn/api/create-chat-completion.md#1 **`image_url`** 
         return  f"data:{mime_type};base64,{base64_text}" # base64 编码的 data URL（`data:image/jpeg;base64,...`）
@@ -59,43 +61,63 @@ def chat():
         user_input = input("你：") # input 输出提示“你：” + 等待输入 + 把输入交回来
         if user_input.strip().lower() == "quit":
             break # strip 去掉空格，lower 转成小写
+        if user_input.lower() == "/clear":
+             del messages[1:]
+             print("已清空历史信息\n")
+        if not user_input:
+             print("请输入问题")
+             continue
+        
 
     # n=0
     # while n<3:
         # n=n+1
         # break 不再执行while vs continue 跳出本轮循环 
     
-    path_input = input("图片完整路径（回车跳过):").strip().strip('"') # 去掉空格、换行跟双引号
+        # path_input = input("图片完整路径（回车跳过):").strip().strip('"') # 去掉空格、换行跟双引号
 
-    content = [{"type":"text", "text": user_input}]
-    if path_input:
+        # 多张图片
+        paths_input = input("图片完整路径，多张用空格分隔，回车跳过：")
+
+        content = [{"type":"text", "text": user_input}]
+
         try:
-             data_url = convert_image(Path(path_input))
-        except (OSError, ValueError) as exc:
+             for path_input in paths_input.split(" "):
+                  path_input = path_input.strip().strip('"')
+                  if not path_input:
+                       continue
+                  data_url = convert_image(Path(path_input))
+                  content.append({
+                       "type":"image_url",
+                       "image_url":{"url":data_url, "detail":"auto"},
+                  })
+        except(OSError, ValueError) as exc:
              print(f"图片处理失败：{exc}\n")
              continue
-        content.append({
-             "type":"image_url",
-             "image_url":{"url":data_url, "detail":"auto"},
-        })
-            
 
-
-    
-        if len(messages) > 5:
-            messages.pop(1)
-
-        messages.append({"role":"user","content":user_input})
-
-            
+        # 单张图片 
+        # if path_input:
+        #     try:
+        #         data_url = convert_image(Path(path_input))
+        #     except (OSError, ValueError) as exc:
+        #         print(f"图片处理失败：{exc}\n")
+        #         continue
+        #     content.append({
+        #         "type":"image_url",
+        #         "image_url":{"url":data_url, "detail":"auto"},
+        #     })
+        user_message = {"role":"user", "content":content}
+                
+            # if len(messages) > 5:
+            #     messages.pop(1)
+            # or MAX_HISTORY_TURNS = 3         
         # messages.append({"role":"user", "content":user_input}) # 把输入内容加进去list
-
 
         payload = {
             "model":"deepseek-flash",
-            "messages":messages,
+            "messages":messages + [user_message], # list 拼接
             "temperature":0.3,
-            "max_tokens":1024,
+            "max_tokens":4096, # 1024会出现没有回复的情况
             "thinking":{"type":"enabled"},
             "reasoning_effort":"low",
             "image_url" : data_url # dict 用:
@@ -105,7 +127,7 @@ def chat():
         try:
             response = requests.post(API_URL, headers=headers, json=payload, timeout=30)
             response.raise_for_status() # 返回状态码，比如401、429
-            print(response.raise_for_status())
+            # print(response.raise_for_status())
 
             result = response.json() # 把JSON响应体解析成python对象
 
